@@ -1,18 +1,12 @@
-"""Incremental framing, supported primitive types, and output compatibility."""
-from dataclasses import replace
-from pathlib import Path
+"""Incremental framing, supported primitive types, and capture timestamp handling."""
 import struct
 
 import pytest
 import yaml
 
-from reflight.config import ConfigError, load_board
-from reflight.emulation.qiling_runner import ExecutionTrace, UARTByteEvent, GPIOTransition
-from reflight.outputs import write_configured_outputs
+from reflight.capture import write_decoded
 from reflight.outputs.packets import PacketDecoder, load_packet_definition
-
-ROOT = Path(__file__).parents[2]
-
+from reflight.schema import ConfigError
 
 def packet_file(tmp_path, raw=None):
     path = tmp_path / 'packet.yaml'
@@ -63,7 +57,7 @@ def test_all_primitive_types(tmp_path, byte_order, prefix):
     (lambda r: r['fields'][0].update(name='time_s'), 'unique'),
     (lambda r: r['fields'][0].update(name='has spaces'), 'unique'),
     (lambda r: r['fields'].append(r['fields'][0].copy()), 'unique'),
-    (lambda r: r.update(checksum='crc'), 'unknown keys'),
+    (lambda r: r.update(checksum='crc'), 'unknown'),
 ])
 def test_invalid_definitions(tmp_path, mutate, message):
     path = packet_file(tmp_path)
@@ -74,39 +68,14 @@ def test_invalid_definitions(tmp_path, mutate, message):
         load_packet_definition(path)
 
 
-def test_output_files_final_byte_time_and_legacy_headers(tmp_path):
-    board = load_board(ROOT / 'example-configs/stm32f407vg.yaml')
-    packet = packet_file(tmp_path)
-    board = replace(board, telemetry=replace(board.telemetry, packet_definition=packet))
-    raw = b'noise\xa5\x5a\xfe\xff\xa5\x5a\x01'
-    for timed in (False, True):
-        events = tuple(UARTByteEvent(v, 0x08000000, i+1, i / 100 if timed else None)
-                       for i, v in enumerate(raw))
-        trace = ExecutionTrace((), len(raw), (), events, 0,
-                               (GPIOTransition(1, 0x08000000, 1, 'PA5', .01 if timed else None),),
-                               .2 if timed else None)
-        output = tmp_path / str(timed)
-        write_configured_outputs(trace, board, output)
-        assert (output / board.telemetry.file).read_bytes() == raw
-        assert (output / 'telemetry.decoded.csv').read_text() == (
-            'time_s,value\n' + ('0.08' if timed else '') + ',-2\n')
-        header = (output / board.capture.file).read_text().splitlines()[0]
-        assert header == 'sequence,instruction_count,pc,pin,level' + (',time_s' if timed else '')
-        write_configured_outputs(trace, replace(board, telemetry=replace(board.telemetry, packet_definition=None)), tmp_path / f'raw{timed}')
-        assert not (tmp_path / f'raw{timed}' / 'telemetry.decoded.csv').exists()
-
-
-def test_definition_and_filename_collisions_validate_before_run(tmp_path):
-    raw = yaml.safe_load((ROOT / 'example-configs/simulated-flight-board.yaml').read_text())
-    raw['mcu']['svd'] = str(ROOT / 'tests/fixtures/svd/stm32f407-minimal.svd')
-    raw['outputs']['telemetry']['packet_definition'] = str(packet_file(tmp_path))
-    raw['outputs']['capture']['file'] = 'telemetry.decoded.csv'
-    path = tmp_path / 'board.yaml'
-    path.write_text(yaml.safe_dump(raw))
-    with pytest.raises(ConfigError, match='filenames must differ'):
-        load_board(path)
-    raw['outputs']['capture']['file'] = 'events.csv'
-    path.write_text(yaml.safe_dump(raw))
-    packet_file(tmp_path).write_text('invalid: true')
-    with pytest.raises(ConfigError, match='packet missing'):
-        load_board(path)
+def test_output_uses_final_byte_time_and_rejects_missing_timestamps(tmp_path):
+    raw = tmp_path / "telemetry.bin"
+    times = tmp_path / "timestamps.csv"
+    raw.write_bytes(b"noise\xa5\x5a\xfe\xff\xa5\x5a\x01")
+    times.write_text("".join(f"{index * 10_000_000}\n" for index in range(12)))
+    definition = load_packet_definition(packet_file(tmp_path))
+    write_decoded(raw, times, definition)
+    assert (tmp_path / "telemetry.decoded.csv").read_text() == "time_s,value\n0.080000000,-2\n"
+    times.write_text("0\n")
+    with pytest.raises(ValueError, match="zip"):
+        write_decoded(raw, times, definition)

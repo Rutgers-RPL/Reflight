@@ -1,0 +1,16 @@
+simulation:
+  duration_s: 0.045
+sources:
+  ascent:
+    csv_path: ascent.csv
+    time_column: time_s
+sensors:
+  sysbus.spi1.devices.imu:
+    source: ascent
+    columns: {accel_x: accel_x, accel_y: accel_y, accel_z: accel_z}
+outputs:
+  telemetry:
+    peripheral: sysbus.usart2
+    packet_definition: packet.yaml
+  gpio:
+    flight_state: sysbus.gpioPortB.flightState

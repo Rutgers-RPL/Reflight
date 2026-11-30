@@ -1,0 +1,16 @@
+using "./stm32f411.repl"
+
+devices: SPI.SPIMultiplexer @ spi1
+    init:
+        SetActiveLow 0
+
+imu: Reflight.ICM45686 @ devices 0
+    IRQ -> gpioPortB@0 | exti@0
+
+flightState: Miscellaneous.LED @ gpioPortB 1
+
+gpioPortA:
+    4 -> devices@0
+
+gpioPortB:
+    1 -> flightState@0

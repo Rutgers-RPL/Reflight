@@ -1,0 +1,5 @@
+sync: [0xA5, 0x5A]
+byte_order: little
+fields:
+  - {name: accel_x_counts, type: int16}
+  - {name: data_ready_interrupts, type: uint8}

@@ -10,3 +10,5 @@ build
 tests/fixtures/firmware/build/
 __pycache__/
 .vscode
+*.elf
+reflight-output/

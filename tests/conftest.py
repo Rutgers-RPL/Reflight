@@ -12,17 +12,18 @@ FIRMWARE = ROOT / 'tests/fixtures/firmware'
 
 @pytest.fixture
 def compile_arm(tmp_path):
-    def compile_source(name, source=None):
+    def compile_source(name, defines=(), extra_args=()):
         compiler = os.environ.get('ARM_NONE_EABI_GCC') or shutil.which('arm-none-eabi-gcc')
-        assert compiler and Path(compiler).is_file(), 'arm-none-eabi-gcc is required'
+        if not compiler or not Path(compiler).is_file():
+            pytest.skip("arm-none-eabi-gcc is required for firmware integration tests")
         path = FIRMWARE / name
-        if source is not None:
-            path = tmp_path / name
-            path.write_text(source)
         elf = tmp_path / (path.stem + '.elf')
         result = subprocess.run([compiler, '-mcpu=cortex-m4', '-mthumb', '-ffreestanding',
                                  '-fno-builtin', '-Os', '-Wall', '-Wextra', '-Werror',
-                                 '-nostdlib', '-Wl,--gc-sections', '-T', str(FIRMWARE / 'linker.ld'),
+                                 '-ffunction-sections', '-fdata-sections', '-nostdlib',
+                                 '-Wl,--gc-sections', '-T', str(FIRMWARE / 'linker.ld'),
+                                 *(f'-D{define}' for define in defines),
+                                 *extra_args,
                                  str(path), '-o', str(elf)], capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
         return elf

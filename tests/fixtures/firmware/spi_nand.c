@@ -1,4 +1,4 @@
-/* Synthetic NAND acceptance via STM32F407 SPI1 and GPIO CS; no HAL hooks. */
+/* STM32F411 SPI-NAND acceptance through SPI1 and GPIO chip select. */
 #include <stdint.h>
 #define R(a) (*(volatile uint32_t *)(a))
 #define B(a) (*(volatile uint8_t *)(a))
@@ -31,7 +31,7 @@ static void row_command(uint8_t op, uint16_t row) {
     CS_LOW; spi(op); spi(0); spi(row >> 8); spi(row); CS_HIGH;
 }
 static unsigned wait_ready(void) {
-    for (unsigned i = 0; i < 1000; ++i) {
+    for (unsigned i = 0; i < 100000; ++i) {
         if (!(feature(0xc0) & 1u)) return i != 0;
     }
     uart('T'); for (;;) {}

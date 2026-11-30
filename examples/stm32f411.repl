@@ -1,0 +1,16 @@
+using "platforms/cpus/stm32f4.repl"
+
+flash:
+    size: 0x80000
+
+sram:
+    size: 0x20000
+
+nvic:
+    systickFrequency: 16000000
+
+timer2:
+    frequency: 16000000
+
+timer3:
+    frequency: 16000000

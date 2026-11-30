@@ -5,9 +5,7 @@ from pathlib import Path
 import re
 import struct
 
-import yaml
-
-from reflight.config.board import ConfigError, _mapping, _string
+from reflight.schema import ConfigError, _mapping, _string, read_yaml
 
 _TYPES = {'int8': 'b', 'uint8': 'B', 'int16': 'h', 'uint16': 'H',
           'int32': 'i', 'uint32': 'I', 'float32': 'f'}
@@ -31,10 +29,7 @@ def decoded_filename(raw_file: str) -> str:
 
 
 def load_packet_definition(path: Path) -> PacketDefinition:
-    try:
-        raw = yaml.safe_load(path.read_text(encoding='utf-8'))
-    except (OSError, UnicodeError, yaml.YAMLError) as exc:
-        raise ConfigError(f'cannot read packet definition {path}: {exc}') from exc
+    raw = read_yaml(path)
     item = _mapping(raw, 'packet', {'sync', 'byte_order', 'fields'}, {'sync', 'byte_order', 'fields'})
     sync = item['sync']
     if not isinstance(sync, list) or not sync or any(type(b) is not int or not 0 <= b <= 255 for b in sync):
