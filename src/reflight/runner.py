@@ -1,12 +1,13 @@
 """Run a single Renode Monitor batch and publish completed output files."""
 
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from importlib import resources
 from pathlib import Path
 import re
 import shutil
 import subprocess
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, mkdtemp
 import uuid
 
 from .capture import write_decoded, write_gpio
@@ -100,10 +101,10 @@ def run(firmware: Path, platform: Path, scenario: Scenario, *,
                   if renode_path is not None else shutil.which("renode"))
     if executable is None:
         raise RunError("Renode was not found on PATH. Use --renode-path.")
-    destination = (output_dir or scenario.directory).resolve()
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    output_root = (output_dir or scenario.directory).resolve()
+    output_root.parent.mkdir(parents=True, exist_ok=True)
 
-    with TemporaryDirectory(prefix=".reflight-", dir=destination.parent) as directory:
+    with TemporaryDirectory(prefix=".reflight-", dir=output_root.parent) as directory:
         scratch = Path(directory)
         tables, end_ns, reason = prepare_flight_tables(scenario, scratch)
         commands = ['mach create "reflight"', _sources(scratch),
@@ -152,6 +153,9 @@ def run(firmware: Path, platform: Path, scenario: Scenario, *,
             if flash.export is not None:
                 commands.append(f"{name} ExportMainArray {_quoted(stage / flash.export)}")
 
+        output_root.mkdir(parents=True, exist_ok=True)
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        destination = Path(mkdtemp(prefix=f"{timestamp}-", dir=output_root))
         try:
             _run_monitor(executable, commands, scratch, end_ns, log, verbose)
             if uart is not None and uart.packet is not None:
@@ -160,13 +164,14 @@ def run(firmware: Path, platform: Path, scenario: Scenario, *,
                 write_gpio(gpio_events, stage / "gpio_events.csv", tuple(scenario.gpio))
         except (RunError, OSError, ValueError, KeyboardInterrupt) as exc:
             if log.is_file():
-                destination.mkdir(parents=True, exist_ok=True)
-                log.replace(destination / "renode.log")
+                saved_log = log.replace(destination / log.name)
+                detail = f"Renode log: {saved_log}"
+            else:
+                detail = f"Run directory: {destination}"
             if isinstance(exc, KeyboardInterrupt):
                 raise
-            raise RunError(f"{exc}\nRenode log: {destination / 'renode.log'}") from exc
+            raise RunError(f"{exc}\n{detail}") from exc
 
-        destination.mkdir(parents=True, exist_ok=True)
         for artifact in stage.iterdir():
             artifact.replace(destination / artifact.name)
     return Result(destination, end_ns, reason)

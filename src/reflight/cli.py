@@ -16,7 +16,7 @@ def main(argv: list[str] | None = None) -> int:
     command.add_argument("--firmware", required=True, type=Path, help="firmware ELF")
     command.add_argument("--platform", required=True, type=Path, help="Renode REPL")
     command.add_argument("--config", required=True, type=Path, help="Reflight scenario YAML")
-    command.add_argument("--output-dir", type=Path, help="override the scenario output directory")
+    command.add_argument("--output-dir", type=Path, help="override the parent directory for run folders")
     command.add_argument("--renode-path", type=Path, help="path to the Renode executable")
     command.add_argument("--verbose", action="store_true", help="show detailed Renode diagnostics")
     args = parser.parse_args(argv)

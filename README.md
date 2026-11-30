@@ -22,10 +22,12 @@ The [flight example](examples/flight/) includes the STM32F411 firmware source, l
 
 ```sh
 arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -Os -ffreestanding -fno-builtin -nostdlib -T examples/flight/linker.ld examples/flight/main.c -o flight.elf
-reflight run --firmware flight.elf --platform examples/flight/board.repl --config examples/flight/scenario.yaml --output-dir reflight-output
+reflight run --firmware flight.elf --platform examples/flight/board.repl --config examples/flight/scenario.yaml
 ```
 
 This example reads an ICM45686 over SPI and stops at the CSV endpoint of 0.036 virtual seconds. It writes raw UART bytes, decoded acceleration counts, a timestamped GPIO transition, and the Renode transcript. The base STM32F4 platform may fetch its SVD on first use.
+
+Each run writes to a new timestamped folder under `outputs/` in your current directory. The CLI prints its path. Set `outputs.directory` in the scenario to change the parent, or pass `--output-dir` to override it.
 
 ## Use your firmware
 

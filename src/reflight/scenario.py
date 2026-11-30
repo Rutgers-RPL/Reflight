@@ -126,7 +126,7 @@ def load_scenario(path: Path) -> Scenario:
 
     outputs = _mapping(root.get("outputs", {}), "outputs", (), ("directory", "telemetry", "gpio"))
     directory = (_resolve(path.parent, outputs["directory"], "outputs.directory")
-                 if "directory" in outputs else Path("reflight-output").resolve())
+                 if "directory" in outputs else Path("outputs").resolve())
     telemetry = None
     names = ["renode.log"]
     if "telemetry" in outputs:

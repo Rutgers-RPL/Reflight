@@ -46,24 +46,28 @@ def compile_arm(tmp_path_factory):
     return compile_source
 
 
-def invoke(tmp_path, renode, elf, board, scenario, output):
+def invoke(tmp_path, renode, elf, board, scenario, output=None):
+    output_args = ["--output-dir", str(output)] if output is not None else []
     return subprocess.run(
         [sys.executable, "-m", "reflight.cli", "run", "--firmware", str(elf),
-         "--platform", str(board), "--config", str(scenario), "--output-dir",
-         str(output), "--renode-path", str(renode)],
+         "--platform", str(board), "--config", str(scenario), *output_args,
+         "--renode-path", str(renode)],
         cwd=tmp_path, capture_output=True, text=True, errors="replace", timeout=90,
     )
 
 
-def require_success(result, destination):
-    log = destination / "renode.log"
-    assert result.returncode == 0, result.stderr + (log.read_text(errors="replace") if log.is_file() else "")
+def require_success(result, output_root):
+    assert result.returncode == 0, result.stderr
+    destination = Path(result.stdout.strip().rsplit("Outputs in ", 1)[1])
+    assert destination.parent == output_root.resolve()
+    assert (destination / "renode.log").is_file()
+    return destination
 
 
 def write_scenario(path, duration, *, uart="sysbus.usart2", **settings):
     scenario = {"simulation": {"duration_s": duration}, **settings}
     if uart is not None:
-        scenario["outputs"] = {"telemetry": {"peripheral": uart}}
+        scenario.setdefault("outputs", {})["telemetry"] = {"peripheral": uart}
     path.write_text(yaml.safe_dump(scenario), encoding="utf-8")
     return path
 
@@ -71,9 +75,9 @@ def write_scenario(path, duration, *, uart="sysbus.usart2", **settings):
 def test_flight(renode, compile_arm, tmp_path):
     elf = tmp_path / "café flight's firmware.elf"
     shutil.copyfile(compile_arm(EXAMPLE / "main.c"), elf)
-    output = tmp_path / "run one"
-    result = invoke(tmp_path, renode, elf, EXAMPLE / "board.repl", EXAMPLE / "scenario.yaml", output)
-    require_success(result, output)
+    output_root = tmp_path / "outputs"
+    result = invoke(tmp_path, renode, elf, EXAMPLE / "board.repl", EXAMPLE / "scenario.yaml")
+    output = require_success(result, output_root)
     assert "0.036 s (csv_end)" in result.stdout
 
     with (output / "telemetry.decoded.csv").open() as stream:
@@ -91,30 +95,37 @@ def test_flight(renode, compile_arm, tmp_path):
     assert [(edge["signal"], edge["level"]) for edge in edges] == [("flight_state", "1")]
     assert .010 <= float(edges[0]["time_s"]) < .016
 
-    again = tmp_path / "run two"
-    result = invoke(tmp_path, renode, elf, EXAMPLE / "board.repl", EXAMPLE / "scenario.yaml", again)
-    require_success(result, again)
+    result = invoke(tmp_path, renode, elf, EXAMPLE / "board.repl", EXAMPLE / "scenario.yaml")
+    again = require_success(result, output_root)
+    assert output != again
+    assert set(output_root.iterdir()) == {output, again}
     for name in ("telemetry.bin", "telemetry.decoded.csv", "gpio_events.csv"):
         assert (output / name).read_bytes() == (again / name).read_bytes()
 
 
 def test_exact_virtual_stop(renode, compile_arm, tmp_path):
-    config = write_scenario(tmp_path / "short.yaml", .000000015, uart=None)
-    output = tmp_path / "output"
+    scenario_dir = tmp_path / "scenario"
+    scenario_dir.mkdir()
+    config = write_scenario(scenario_dir / "short.yaml", .000000015, uart=None,
+                            outputs={"directory": "custom"})
     result = invoke(tmp_path, renode, compile_arm(EXAMPLE / "main.c"),
-                    EXAMPLE / "board.repl", config, output)
-    require_success(result, output)
+                    EXAMPLE / "board.repl", config)
+    output = require_success(result, scenario_dir / "custom")
     assert "REFLIGHT_ELAPSED_NS=15" in (output / "renode.log").read_text(errors="replace")
 
 
 def test_bad_monitor_target(renode, compile_arm, tmp_path):
-    config = write_scenario(tmp_path / "bad.yaml", .01, uart="sysbus.missing")
-    output = tmp_path / "output"
+    config = write_scenario(tmp_path / "bad.yaml", .01, uart="sysbus.missing",
+                            outputs={"directory": "configured"})
+    output_root = tmp_path / "output"
     result = invoke(tmp_path, renode, compile_arm(EXAMPLE / "main.c"),
-                    EXAMPLE / "board.repl", config, output)
+                    EXAMPLE / "board.repl", config, output_root)
     assert result.returncode != 0
     assert "sysbus.missing" in result.stderr
+    output, = output_root.iterdir()
     assert sorted(path.name for path in output.iterdir()) == ["renode.log"]
+    assert str(output / "renode.log") in result.stderr
+    assert not (tmp_path / "configured").exists()
 
 
 BMP_MEASUREMENT = (20 * 65536).to_bytes(3, "little") + (101325 * 64).to_bytes(3, "little")
@@ -125,10 +136,10 @@ def test_spi_sensors(renode, compile_arm, tmp_path):
         "sysbus.spi1.devices.accel": {"bias": {"accel_x": 9.80665}},
         "sysbus.spi1.devices.gyro": {"bias": {"gyro_x": 1}},
     })
-    output = tmp_path / "output"
+    output_root = tmp_path / "output"
     result = invoke(tmp_path, renode, compile_arm(FIXTURES / "firmware" / "spi_sensors.c"),
-                    FIXTURES / "sensors.repl", config, output)
-    require_success(result, output)
+                    FIXTURES / "sensors.repl", config, output_root)
+    output = require_success(result, output_root)
     raw = (output / "telemetry.bin").read_bytes()
     assert raw[:5] == bytes.fromhex("e9 00 00 9c bf")
     assert raw[5:8] == b"\0\0\0"  # A 4096x ADC command is still converting.
@@ -139,10 +150,10 @@ def test_spi_sensors(renode, compile_arm, tmp_path):
 
 def test_i2c_barometer(renode, compile_arm, tmp_path):
     config = write_scenario(tmp_path / "barometer.yaml", .02)
-    output = tmp_path / "output"
+    output_root = tmp_path / "output"
     elf = compile_arm(FIXTURES / "firmware" / "barometer_i2c.c")
-    result = invoke(tmp_path, renode, elf, FIXTURES / "sensors.repl", config, output)
-    require_success(result, output)
+    result = invoke(tmp_path, renode, elf, FIXTURES / "sensors.repl", config, output_root)
+    output = require_success(result, output_root)
     assert (output / "telemetry.bin").read_bytes() == b"\x50" + BMP_MEASUREMENT
 
 
@@ -167,10 +178,10 @@ def test_nand(renode, compile_arm, tmp_path, model, identity):
             "sysbus.spi1.devices.chip": {"image": "input.bin", "export": "nand.bin"},
         }
     config = write_scenario(tmp_path / "flash.yaml", .05, **settings)
-    output = tmp_path / "output"
+    output_root = tmp_path / "output"
     result = invoke(tmp_path, renode, compile_arm(FIXTURES / "firmware" / "spi_nand.c"),
-                    board, config, output)
-    require_success(result, output)
+                    board, config, output_root)
+    output = require_success(result, output_root)
     assert (output / "telemetry.bin").read_bytes() == identity + b"P\xe9"
 
     image = output / "nand.bin"
