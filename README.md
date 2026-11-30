@@ -18,18 +18,18 @@ python -m pip install -e .
 
 ## Run the flight example
 
-Build the STM32F411 example with Arm GNU Toolchain, then run it from the repository root.
+The [flight example](examples/flight/) includes the STM32F411 firmware source, linker script, board, scenario, input data, and packet definition. Build and run it with Arm GNU Toolchain from the repository root.
 
 ```sh
-arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -Os -ffreestanding -fno-builtin -nostdlib -T tests/fixtures/firmware/linker.ld tests/fixtures/firmware/flight.c -o flight.elf
-reflight run --firmware flight.elf --platform examples/flight.repl --config examples/flight.yaml --output-dir reflight-output
+arm-none-eabi-gcc -mcpu=cortex-m4 -mthumb -Os -ffreestanding -fno-builtin -nostdlib -T examples/flight/linker.ld examples/flight/main.c -o flight.elf
+reflight run --firmware flight.elf --platform examples/flight/board.repl --config examples/flight/scenario.yaml --output-dir reflight-output
 ```
 
 This example reads an ICM45686 over SPI and stops at the CSV endpoint of 0.036 virtual seconds. It writes raw UART bytes, decoded acceleration counts, a timestamped GPIO transition, and the Renode transcript. The base STM32F4 platform may fetch its SVD on first use.
 
 ## Use your firmware
 
-Supply your firmware ELF, your board REPL, and a scenario YAML with the data and outputs you want. Use the fully qualified instance names reported by Renode's peripherals command. The [scenario reference](docs/reference.md) documents bindings, units, output formats, model coverage, and standalone Renode usage.
+Supply your firmware ELF, board REPL, and scenario YAML. Use the fully qualified instance names reported by Renode's peripherals command when binding inputs and outputs in the scenario.
 
 ## Tests
 
@@ -39,4 +39,4 @@ python -m pytest -q
 renode-test tests/renode/peripherals.robot
 ```
 
-The firmware tests build fresh ARM ELFs and run the installed CLI from an unrelated directory. Set REFLIGHT_RENODE to select a Renode executable or ARM_NONE_EABI_GCC to select a compiler. See the [fixture documentation](tests/fixtures/firmware/README.md) for the optional HAL/FreeRTOS smoke test.
+The firmware tests build their ELFs from sources in this repository. They cover flight playback and capture, SPI and I2C sensor reads, and all three supported SPI NAND variants. Set REFLIGHT_RENODE to select a Renode executable or ARM_NONE_EABI_GCC to select a compiler.

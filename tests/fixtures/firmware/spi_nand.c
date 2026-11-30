@@ -37,30 +37,25 @@ static unsigned wait_ready(void) {
     uart('T'); for (;;) {}
 }
 static void check(int ok) { if (!ok) { uart('F'); for (;;) {} } }
-#ifdef MIXED_SENSOR
-static void sensor_sample(void) {
+static uint8_t sensor_identity(void) {
     R(0x40020018u) = 1u << 20;
-    spi(0x80); uint8_t high=spi(0), low=spi(0);
+    spi(0xf2); /* ICM45686 WHO_AM_I */
+    uint8_t identity = spi(0);
     R(0x40020018u) = 1u << 4;
-    uart('S'); uart(high); uart(low);
+    return identity;
 }
-#endif
 static void read_check(uint16_t row, uint8_t a, uint8_t b, uint8_t c) {
     row_command(0x13, row); check(wait_ready());
     CS_LOW; spi(3); spi(7); spi(0xfe); spi(0);
     check(spi(0) == a); check(spi(0) == b); check(spi(0) == c); CS_HIGH;
 }
 void Reset_Handler(void) {
-    R(0x40023830u) |= 3u; R(0x40023840u) |= 1u << 17; R(0x40023844u) |= 1u << 12;
+    R(0x40023830u) |= 1u; R(0x40023840u) |= 1u << 17; R(0x40023844u) |= 1u << 12;
     CS_HIGH;
     R(0x40020000u) = (R(0x40020000u) & ~((3u<<4)|(3u<<14))) | (2u<<4)|(1u<<14);
-    R(0x40020400u) = (R(0x40020400u) & ~(3u<<2)) | (1u<<2);
     R(0x40004408u) = 0x8b; R(0x4000440cu) = 0x2008; R(0x40013000u) = 0x344;
-#ifdef MIXED_SENSOR
     R(0x40020018u) = 1u << 4;
     R(0x40020000u) = (R(0x40020000u) & ~(3u<<8)) | (1u<<8);
-    R(0x40020018u) = 1u << 20; spi(0x1b); spi(0x06); R(0x40020018u) = 1u << 4;
-#endif
     CS_LOW; spi(0x9f); spi(0); uint8_t mid=spi(0), did=spi(0); uart(mid); uart(did);
     if (mid == 0xef) check(spi(0) == 0x21);
     CS_HIGH;
@@ -88,12 +83,7 @@ void Reset_Handler(void) {
     CS_LOW; spi(2); spi(0); spi(1); spi(0x3c); spi(0xc3); CS_HIGH;
     if (mid == 0xc8) command(6);
     row_command(0x10, 64); check(wait_ready());
-    uart('P'); R(0x40020418u) = 1u << 1;
-#ifdef MIXED_SENSOR
-    for (unsigned sample=0; sample<4; ++sample) {
-        sensor_sample();
-        for (volatile unsigned delay=0; delay<300; ++delay) { __asm volatile("nop"); }
-    }
-#endif
+    uart('P');
+    uart(sensor_identity());
     for (;;) {}
 }

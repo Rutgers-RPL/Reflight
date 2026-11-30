@@ -1,10 +1,6 @@
 /* Read a BMP581 through the STM32F411 I2C controller, including a six-byte burst. */
 #include <stdint.h>
 
-#ifdef USE_HAL
-#include "stm32f4xx_hal.h"
-#endif
-
 #define REG32(address) (*(volatile uint32_t *)(address))
 #define I2C_CR1 REG32(0x40005400u)
 #define I2C_DR REG32(0x40005410u)
@@ -31,38 +27,6 @@ static void uart(uint8_t value)
     REG32(0x40004404u) = value;
 }
 
-#ifdef USE_HAL
-static I2C_HandleTypeDef i2c;
-
-uint32_t HAL_GetTick(void)
-{
-    static uint32_t ticks;
-    if (REG32(0xe000e010u) & (1u << 16)) {
-        ++ticks;
-    }
-    return ticks;
-}
-
-static void require_ok(HAL_StatusTypeDef result)
-{
-    if (result != HAL_OK) {
-        uart('F');
-        for (;;) {}
-    }
-}
-
-static void write_register(uint8_t address, uint8_t value)
-{
-    require_ok(HAL_I2C_Mem_Write(&i2c, 0x46u << 1, address,
-                                I2C_MEMADD_SIZE_8BIT, &value, 1, 10));
-}
-
-static void read_registers(uint8_t address, unsigned count, uint8_t *bytes)
-{
-    require_ok(HAL_I2C_Mem_Read(&i2c, 0x46u << 1, address,
-                               I2C_MEMADD_SIZE_8BIT, bytes, count, 10));
-}
-#else
 static void address_slave(unsigned read)
 {
     I2C_CR1 |= START;
@@ -112,7 +76,6 @@ static void read_registers(uint8_t address, unsigned count, uint8_t *bytes)
     *bytes++ = (uint8_t)I2C_DR;
     *bytes = (uint8_t)I2C_DR;
 }
-#endif
 
 void Reset_Handler(void)
 {
@@ -127,11 +90,6 @@ void Reset_Handler(void)
     REG32(0xe000e014u) = 79999u;
     REG32(0xe000e018u) = 0;
     REG32(0xe000e010u) = 5u;
-
-#ifdef USE_HAL
-    i2c.Instance = I2C1;
-    i2c.State = HAL_I2C_STATE_READY;
-#endif
 
     uint8_t data[6];
     read_registers(0x01, 1, data);

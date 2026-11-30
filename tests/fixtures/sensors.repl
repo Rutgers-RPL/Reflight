@@ -1,0 +1,25 @@
+using "../../examples/flight/stm32f411.repl"
+
+devices: SPI.SPIMultiplexer @ spi1
+    init:
+        SetActiveLow 0
+        SetActiveLow 1
+        SetActiveLow 2
+        SetActiveLow 3
+        SetActiveLow 4
+
+imu: Reflight.ICM45686 @ devices 0
+ms: Reflight.MS5611 @ devices 1
+accel: Reflight.BMI088Accel @ devices 2
+gyro: Reflight.BMI088Gyro @ devices 3
+bmp: Reflight.BMP581 @ devices 4
+barometer: Reflight.BMP581 @ i2c1 0x46
+
+gpioPortA:
+    4 -> devices@0
+    5 -> devices@1
+    6 -> devices@2
+    7 -> devices@3
+
+gpioPortB:
+    0 -> devices@4

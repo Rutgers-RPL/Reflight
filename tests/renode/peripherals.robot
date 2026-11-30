@@ -17,7 +17,7 @@ Import Reflight Models
 
 Create Flight Platform
     Execute Command    mach create
-    Execute Command    machine LoadPlatformDescription "${CURDIR}/../../examples/flight.repl"
+    Execute Command    machine LoadPlatformDescription "${CURDIR}/../../examples/flight/board.repl"
 
 *** Test Cases ***
 ICM45686 Latches An SPI Burst Across Measurement Updates
